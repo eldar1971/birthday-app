@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>תזכורת ימי הולדת</title>
+<link rel="manifest" href="manifest.json">
+<script src="https://cdn.jsdelivr.net/npm/@hebcal/core@6.3.3/dist/bundle.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: Arial, sans-serif; background: #f0f4ff; padding: 16px; }
+h1 { text-align: center; color: #333; margin-bottom: 16px; }
+.form { background: #fff; padding: 16px; border-radius: 12px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+.form input { width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 16px; }
+.form button { width: 100%; padding: 12px; background: #4a90d9; color: #fff; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; }
+.form label { display: block; margin-bottom: 4px; font-weight: bold; color: #555; font-size: 14px; }
+.heb-preview { background: #f0f0ff; padding: 8px; border-radius: 8px; margin-bottom: 10px; text-align: center; color: #333; font-size: 15px; }
+.list { background: #fff; padding: 16px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+.item { padding: 14px; border-bottom: 1px solid #eee; }
+.item:last-child { border-bottom: none; }
+.item .name { font-weight: bold; color: #333; font-size: 22px; margin-bottom: 8px; text-align: center; }
+.item .info-row { font-size: 16px; color: #444; margin-bottom: 4px; text-align: center; }
+.item .days-row { text-align: center; font-size: 20px; margin: 8px 0; }
+.item .delete { background: #e74c3c; color: #fff; border: none; border-radius: 6px; padding: 8px 16px; cursor: pointer; font-size: 15px; }
+.item .edit { background: #f39c12; color: #fff; border: none; border-radius: 6px; padding: 8px 16px; cursor: pointer; font-size: 15px; }
+.buttons { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
+.today { background: #fff3cd; padding: 12px; border-radius: 8px; margin-bottom: 16px; text-align: center; font-size: 18px; color: #856404; }
+#status { text-align: center; margin-top: 10px; color: #27ae60; font-size: 14px; }
+.days { color: #4a90d9; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>🎂 תזכורת ימי הולדת</h1>
+<div id="todayAlert"></div>
+
+<div class="form">
+<label>שם</label>
+<input type="text" id="nameInput" placeholder="שם">
+<label>תאריך לידה (DD/MM/YYYY)</label>
+<input type="text" id="dateInput" placeholder="DD/MM/YYYY" maxlength="10" inputmode="numeric">
+<div class="heb-preview" id="hebPreview">🕎 התאריך העברי יופיע כאן</div>
+<button id="submitBtn" onclick="addBirthday()">הוסף יום הולדת</button>
+<div id="status"></div>
+</div>
+
+<div class="list" id="list"></div>
+
+<script>
+const { HDate } = hebcal;
+const hebMonthNames = ['', 'ניסן', 'אייר', 'סיוון', 'תמוז', 'אב', 'אלול', 'תשרי', 'חשוון', 'כסלו', 'טבת', 'שבט', 'אדר', 'אדר ב׳'];
+
+function gematriya(num) {
+  const ones = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'];
+  const tens = ['', 'י', 'כ', 'ל', 'מ', 'נ', 'ס', 'ע', 'פ', 'צ'];
+  const hundreds = ['', 'ק', 'ר', 'ש', 'ת', 'תק', 'תר', 'תש', 'תת', 'תתק'];
+  const thousands = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'];
+
+  if (num >= 1000) {
+    const th = Math.floor(num / 1000);
+    const remainder = num % 1000;
+    let result = thousands[th] + '׳';
+    if (remainder > 0) result += gematriya(remainder);
+    return result;
+  }
+
+  let str = '';
+  str += hundreds[Math.floor(num / 100)];
+  num = num % 100;
+  if (num === 15) str += 'ט״ו';
+  else if (num === 16) str += 'ט״ז';
+  else {
+    str += tens[Math.floor(num / 10)];
+    num = num % 10;
+    str += ones[num];
+  }
+
+  if (str.length === 1) str += '׳';
+  else if (str.length > 1 && !str.includes('״') && !str.includes('׳')) {
+    str = str.slice(0, -1) + '״' + str.slice(-1);
+  }
+  return str;
+}
+
+function formatHeb(h) {
+  const dayGem = gematriya(h.day);
+  const yearStr = gematriya(h.year % 1000);
+  return `${dayGem} ${hebMonthNames[h.month]}, ה׳${yearStr}`;
+}
+
+function gregToHeb(dateStr) {
+  const [d, m, y] = dateStr.split('/').map(Number);
+  const hd = new HDate(new Date(y, m - 1, d));
+  return { day: hd.getDate(), month: hd.getMonth(), year: hd.getFullYear() };
+}
+
+function getBirthdays() { return JSON.parse(localStorage.getItem('birthdays') || '[]'); }
+function saveBirthdays(b) { localStorage.setItem('birthdays', JSON.stringify(b)); }
+
+function isValidDate(str) {
+  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(str)) return false;
+  const [d, m, y] = str.split('/').map(Number);
+  const date = new Date(y, m - 1, d);
+  return date.getDate() === d && date.getMonth() === m - 1;
+}
+
+function updateHebPreview() {
+  const val = document.getElementById('dateInput').value.trim();
+  const el = document.getElementById('hebPreview');
+  if (isValidDate(val)) {
+    const h = gregToHeb(val);
+    el.textContent = `🕎 ${formatHeb(h)}`;
+  } else {
+    el.textContent = '🕎 התאריך העברי יופיע כאן';
+  }
+}
+
+function addBirthday() {
+  const name = document.getElementById('nameInput').value.trim();
+  const date = document.getElementById('dateInput').value.trim();
+  if (!name || !isValidDate(date)) { showStatus('נא להזין שם ותאריך תקין', true); return; }
+  const birthdays = getBirthdays();
+  birthdays.push({ name, date });
+  saveBirthdays(birthdays);
+  document.getElementById('nameInput').value = '';
+  document.getElementById('dateInput').value = '';
+  document.getElementById('hebPreview').textContent = '🕎 התאריך העברי יופיע כאן';
+  document.getElementById('submitBtn').textContent = 'הוסף יום הולדת';
+  showStatus('נוסף בהצלחה!', false);
+  render();
+}
+
+function showStatus(msg, isError) {
+  const s = document.getElementById('status');
+  s.textContent = msg; s.style.color = isError ? '#e74c3c' : '#27ae60';
+  setTimeout(() => s.textContent = '', 3000);
+}
+
+function deleteBirthday(i) { const b = getBirthdays(); b.splice(i, 1); saveBirthdays(b); render(); }
+
+function editBirthday(i) {
+  const birthdays = getBirthdays();
+  const b = birthdays[i];
+  document.getElementById('nameInput').value = b.name;
+  document.getElementById('dateInput').value = b.date;
+  updateHebPreview();
+  document.getElementById('submitBtn').textContent = 'שמור שינויים';
+  birthdays.splice(i, 1); saveBirthdays(birthdays); render();
+}
+
+function daysUntilGreg(dateStr) {
+  const [d, m] = dateStr.split('/').map(Number);
+  const today = new Date(); today.setHours(0,0,0,0);
+  let next = new Date(today.getFullYear(), m - 1, d);
+  if (next < today) next = new Date(today.getFullYear() + 1, m - 1, d);
+  return Math.round((next - today) / 86400000);
+}
+
+function daysUntilHeb(dateStr) {
+  const h = gregToHeb(dateStr);
+  const today = new HDate();
+  const thisYear = today.getFullYear();
+  let next = new HDate(h.day, h.month, thisYear);
+  if (next.greg() < new Date(new Date().setHours(0,0,0,0))) next = new HDate(h.day, h.month, thisYear + 1);
+  return Math.round((next.greg() - new Date(new Date().setHours(0,0,0,0))) / 86400000);
+}
+
+function nextAgeGreg(dateStr) {
+  const [d, m, y] = dateStr.split('/').map(Number);
+  const today = new Date(); today.setHours(0,0,0,0);
+  let next = new Date(today.getFullYear(), m - 1, d);
+  if (next < today) next = new Date(today.getFullYear() + 1, m - 1, d);
+  return next.getFullYear() - y;
+}
+
+function nextAgeHeb(dateStr) {
+  const h = gregToHeb(dateStr);
+  const today = new HDate();
+  const thisYear = today.getFullYear();
+  let next = new HDate(h.day, h.month, thisYear);
+  if (next.greg() < new Date(new Date().setHours(0,0,0,0))) next = new HDate(h.day, h.month, thisYear + 1);
+  return next.getFullYear() - h.year;
+}
+
+const hebDayNames = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+const gregDayNames = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+
+function nextGregDate(dateStr) {
+  const [d, m] = dateStr.split('/').map(Number);
+  const today = new Date(); today.setHours(0,0,0,0);
+  let next = new Date(today.getFullYear(), m - 1, d);
+  if (next < today) next = new Date(today.getFullYear() + 1, m - 1, d);
+  return next;
+}
+
+function nextHebDate(dateStr) {
+  const h = gregToHeb(dateStr);
+  const today = new HDate();
+  const thisYear = today.getFullYear();
+  let next = new HDate(h.day, h.month, thisYear);
+  if (next.greg() < new Date(new Date().setHours(0,0,0,0))) next = new HDate(h.day, h.month, thisYear + 1);
+  return next;
+}
+
+function render() {
+  const birthdays = getBirthdays();
+  const list = document.getElementById('list');
+  let todayNames = [];
+
+  birthdays.sort((a, b) => daysUntilGreg(a.date) - daysUntilGreg(b.date));
+
+  let html = '';
+  birthdays.forEach((b, i) => {
+    const days = daysUntilGreg(b.date);
+    const daysHeb = daysUntilHeb(b.date);
+    const age = nextAgeGreg(b.date);
+    const ageHeb = nextAgeHeb(b.date);
+    const heb = gregToHeb(b.date);
+    const isToday = days === 0 || daysHeb === 0;
+    if (isToday) todayNames.push(b.name);
+    const daysText = isToday ? 'היום! 🎉' : `עוד ${Math.min(days, daysHeb)} ימים`;
+
+    html += `<div class="item" style="${isToday ? 'background:#e8f5e9;border-radius:8px;' : ''}">
+      <div class="name">${isToday ? '🎉 ' : ''}${b.name}</div>
+      <div class="info-row">📅 ${b.date} - יום ${gregDayNames[nextGregDate(b.date).getDay()]} (גיל ${age})</div>
+      <div class="info-row">🕎 ${formatHeb(heb)} - יום ${hebDayNames[nextHebDate(b.date).greg().getDay()]} (גיל ${ageHeb})</div>
+      <div class="days-row"><span class="days">${daysText}</span></div>
+      <div class="buttons"><button class="edit" onclick="editBirthday(${i})">ערוך</button><button class="delete" onclick="deleteBirthday(${i})">מחק</button></div>
+    </div>`;
+  });
+
+  list.innerHTML = html || '<p style="text-align:center;color:#999;">אין ימי הולדת ברשימה</p>';
+
+  const alertDiv = document.getElementById('todayAlert');
+  alertDiv.innerHTML = todayNames.length > 0 ? `<div class="today">🎂 היום יום הולדת של: <strong>${todayNames.join(', ')}</strong>!</div>` : '';
+}
+
+document.getElementById('dateInput').addEventListener('input', function() {
+  let v = this.value.replace(/[^\d]/g, '');
+  if (v.length > 2) v = v.slice(0,2) + '/' + v.slice(2);
+  if (v.length > 5) v = v.slice(0,5) + '/' + v.slice(5);
+  this.value = v.slice(0, 10);
+  updateHebPreview();
+});
+
+// Service Worker & Notifications
+let swReg = null;
+
+async function registerSW() {
+  if ('serviceWorker' in navigator) {
+    swReg = await navigator.serviceWorker.register('./sw.js');
+    if ('periodicSync' in swReg) {
+      try { await swReg.periodicSync.register('check-birthdays', { minInterval: 12 * 60 * 60 * 1000 }); } catch(e) {}
+    }
+  }
+}
+
+function checkAndNotify() {
+  getBirthdays().forEach(b => {
+    if (daysUntilGreg(b.date) === 0 || daysUntilHeb(b.date) === 0) {
+      const notifiedKey = 'notified_' + b.name + '_' + new Date().toDateString();
+      if (localStorage.getItem(notifiedKey)) return;
+      localStorage.setItem(notifiedKey, '1');
+      if (Notification.permission === 'granted' && navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'notify', body: `היום יום הולדת של ${b.name}!`, name: b.name });
+      } else if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('🎂 תזכורת יום הולדת!', { body: `היום יום הולדת של ${b.name}!`, requireInteraction: true });
+      }
+    }
+  });
+}
+
+if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+registerSW();
+setInterval(checkAndNotify, 60000);
+render();
+setTimeout(checkAndNotify, 2000);
+</script>
+</body>
+</html>
