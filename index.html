@@ -43,6 +43,11 @@ h1 { text-align: center; color: #333; margin-bottom: 16px; }
 <div id="status"></div>
 </div>
 
+<div class="settings" style="background:#fff;padding:16px;border-radius:12px;margin-bottom:16px;box-shadow:0 2px 8px rgba(0,0,0,0.1);">
+<label style="display:block;margin-bottom:4px;font-weight:bold;color:#555;font-size:14px;">⏰ שעת התראה</label>
+<input type="time" id="notifyTime" value="08:00" style="width:100%;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:16px;" onchange="saveNotifyTime()">
+</div>
+
 <div class="list" id="list"></div>
 
 <script>
@@ -245,6 +250,15 @@ document.getElementById('dateInput').addEventListener('input', function() {
 // Service Worker & Notifications
 let swReg = null;
 
+function saveNotifyTime() {
+  localStorage.setItem('notifyTime', document.getElementById('notifyTime').value);
+}
+
+function loadNotifyTime() {
+  const saved = localStorage.getItem('notifyTime') || '08:00';
+  document.getElementById('notifyTime').value = saved;
+}
+
 async function registerSW() {
   if ('serviceWorker' in navigator) {
     swReg = await navigator.serviceWorker.register('./sw.js');
@@ -255,6 +269,15 @@ async function registerSW() {
 }
 
 function checkAndNotify() {
+  const notifyTime = localStorage.getItem('notifyTime') || '08:00';
+  const [notifyH, notifyM] = notifyTime.split(':').map(Number);
+  const now = new Date();
+  const nowH = now.getHours();
+  const nowM = now.getMinutes();
+
+  // Only notify within 1 minute of the selected time
+  if (nowH !== notifyH || Math.abs(nowM - notifyM) > 1) return;
+
   getBirthdays().forEach(b => {
     if (daysUntilGreg(b.date) === 0 || daysUntilHeb(b.date) === 0) {
       const notifiedKey = 'notified_' + b.name + '_' + new Date().toDateString();
@@ -271,7 +294,8 @@ function checkAndNotify() {
 
 if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
 registerSW();
-setInterval(checkAndNotify, 60000);
+loadNotifyTime();
+setInterval(checkAndNotify, 30000);
 render();
 setTimeout(checkAndNotify, 2000);
 </script>
